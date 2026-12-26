@@ -1,0 +1,15 @@
+{
+  "enabled": true,
+  "versionCode": 24,
+  "versionName": "1.0.23",
+  "minVersionCode": 22,
+  "notes": "Öğün üstlenme özelliği eklendi.\n\n• Bekleyen öğünde “Mamayı ben vereceğim” düğmesiyle 10 dakikalığına sorumluluk alınabilir; üstlenen kişi güncel sürümü kullanan aile üyelerinde görünür.\n• Kendi üstlenmenizi bırakabilirsiniz. Süre dolunca öğün yeniden müsait görünür; üstlenme mama verildi sayılmaz.\n• Aynı öğünün iki kişi tarafından eşzamanlı üstlenilmesi sunucu tarafından engellenir. Yeni üstlenme için internet ve sunucu onayı gerekir.\n• Mama verildi, geri alma, saat düzenleme ve mevcut bildirim davranışları korundu.\n",
+  "release": {
+    "url": "https://kedi-mama-takip.web.app/mama-pati-release.bin",
+    "sha256": "62ba3df178e2800d698d0dd6a2502f94815a4c88deef3f8a4d9577b6d358a53a"
+  },
+  "debug": {
+    "url": "https://kedi-mama-takip.web.app/mama-pati-debug.bin",
+    "sha256": "1b81783acaddc920ce30be06d0cc9884f2e270e56643b46ec300cb7148cb7f4a"
+  }
+}

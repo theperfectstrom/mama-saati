@@ -1,0 +1,239 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- Yardımcı fonksiyonlar ----------
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Kullanıcının kendi users/{uid} belgesini okur (döngü oluşturmaz:
+    // users kuralı yalnızca request.auth.uid == uid denetler).
+    function myUserDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function myUserDocPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    // Üyelik: kullanıcının users.{familyId} alanı bu aileyi gösteriyor olmalı.
+    // get() var olmayan belge için hata/null döndürebildiğinden önce exists() ile
+    // varlığını doğrularız (get(path).exists standart bir alan DEĞİLDİR).
+    // users kuralı tekrar get() çağırmadığı için döngüsel bağımlılık oluşmaz.
+    function memberOf(familyId) {
+      return isSignedIn()
+          && exists(myUserDocPath())
+          && myUserDoc().data.familyId == familyId;
+    }
+
+    // Sahiplik: üyeyim VE members/{uid}.role == 'OWNER'.
+    function isOwnerOf(familyId) {
+      return memberOf(familyId)
+          && get(/databases/$(database)/documents/families/$(familyId)/members/$(request.auth.uid)).data.role == 'OWNER';
+    }
+
+    // Aile bu toplu yazımda oluşturuluyor ve sahibi ben: exists() yazım öncesini,
+    // getAfter() yazım sonrasını görür.
+    function isNewFamilyOfMine(familyId) {
+      let familyPath = /databases/$(database)/documents/families/$(familyId);
+      return !exists(familyPath)
+          && getAfter(familyPath).data.ownerUid == request.auth.uid;
+    }
+
+    // ---------- users ----------
+
+    match /users/{uid} {
+      allow read: if isSignedIn() && request.auth.uid == uid;
+      allow create: if isSignedIn() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['displayName', 'familyId', 'updatedAt']);
+      allow update: if isSignedIn() && request.auth.uid == uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'familyId', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // ---------- inviteCodes ----------
+
+    // Davet kodu ile aile bulma herkese (giriş yapmış) açıktır; liste yoktur.
+    // Kod yalnızca aileyi kuran kişi tarafından, aynı toplu yazımda ve ailenin
+    // kendi koduyla oluşturulabilir; başkası bilinen bir aileye kod üretemez.
+    match /inviteCodes/{code} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+          && request.resource.data.keys().hasOnly(['familyId', 'createdAt'])
+          && isNewFamilyOfMine(request.resource.data.familyId)
+          && getAfter(/databases/$(database)/documents/families/$(request.resource.data.familyId)).data.inviteCode == code;
+      allow update, delete: if false;
+    }
+
+    // ---------- meal güncelleme kuralları ----------
+
+    // Firestore kurallarında fonksiyon gövdesi yalnızca `let` bağlamaları ve
+    // tek bir `return` ifadesi içerebilir (if/erken return yoktur).
+    function canUpdateMeal(familyId) {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      let newStatus = request.resource.data.status;
+      let prevStatus = resource.data.status;
+
+      // "Gördüm / OK": yalnızca kendi acks.<auth.uid> alanı değişebilir.
+      let isAckOnly =
+          changed.hasOnly(['acks'])
+          && request.resource.data.acks != null
+          && request.resource.data.acks[request.auth.uid] != null;
+
+      // Mama verildi: FED geçişi yalnızca fedByUid == ben ve önceki durum FED değilse.
+      let isFed =
+          newStatus == 'FED'
+          && prevStatus != 'FED'
+          && request.resource.data.fedByUid == request.auth.uid
+          && changed.hasOnly([
+            'date', 'scheduleId', 'plannedAt', 'status', 'fedByUid',
+            'fedByName', 'fedAt', 'fedOpId', 'updatedAt', 'acks'
+          ]);
+
+      // Geri alma: önceki fedByUid == ben VEYA sahip.
+      let isUndo =
+          newStatus == 'PENDING' && prevStatus == 'FED'
+          && (resource.data.fedByUid == request.auth.uid || isOwnerOf(familyId))
+          && changed.hasOnly([
+            'status', 'fedByUid', 'fedByName', 'fedAt', 'fedOpId',
+            'undoneByUid', 'undoneByName', 'updatedAt'
+          ]);
+
+      // Mama saati düzenlemesi: henüz verilmemiş (PENDING) öğünün saati güncellenebilir.
+      let isReschedule =
+          changed.hasOnly(['plannedAt', 'updatedAt'])
+          && prevStatus == 'PENDING'
+          && newStatus == 'PENDING';
+
+      return isAckOnly || isFed || isUndo || isReschedule;
+    }
+
+    // ---------- families ----------
+
+    match /families/{familyId} {
+
+      allow read: if memberOf(familyId);
+
+      // Aile oluşturma: giriş yapmış herkes yeni aile kurabilir (batch yazım).
+      allow create: if isSignedIn()
+          && request.resource.data.ownerUid == request.auth.uid
+          && request.resource.data.keys().hasOnly([
+            'name', 'catName', 'catPhotoUrl', 'species', 'timezone',
+            'ownerUid', 'inviteCode', 'createdAt', 'updatedAt'
+          ]);
+
+      // Aile bilgisi yalnızca sahip tarafından güncellenir; kritik alanlar
+      // (ownerUid, inviteCode) istemci tarafından değiştirilemez.
+      allow update: if isOwnerOf(familyId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'name', 'catName', 'catPhotoUrl', 'species', 'timezone', 'updatedAt'
+          ]);
+
+      allow delete: if false;
+
+      // ---------- members ----------
+
+      match /members/{uid} {
+        allow read: if memberOf(familyId);
+
+        // Kendi üyeliğini oluşturabilir: katılan herkes MEMBER olur; OWNER yalnızca
+        // aileyi kuran kişi, aynı toplu yazımda (yoksa üye kendini sahip yapabilirdi).
+        allow create: if isSignedIn() && request.auth.uid == uid
+            && request.resource.data.keys().hasOnly([
+              'displayName', 'role', 'joinedAt', 'notificationsEnabled', 'fcmTokens'
+            ])
+            && (request.resource.data.role == 'MEMBER'
+                || (request.resource.data.role == 'OWNER' && isNewFamilyOfMine(familyId)));
+
+        // Yalnızca kendi bildirim tercihi ve FCM token listesi değiştirilebilir.
+        allow update: if isSignedIn() && request.auth.uid == uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'notificationsEnabled', 'fcmTokens', 'displayName'
+            ]);
+
+        // Ayrılma (kendi siler) veya sahip üyeyi çıkarır.
+        allow delete: if isSignedIn() && (request.auth.uid == uid || isOwnerOf(familyId));
+      }
+
+      // ---------- schedules ----------
+
+      match /schedules/{scheduleId} {
+        allow read: if memberOf(familyId);
+        // Mama saatlerini aile üyelerinden herkes düzenleyebilir.
+        allow create, update, delete: if memberOf(familyId);
+      }
+
+      // ---------- meals ----------
+
+      match /meals/{mealId} {
+        allow read: if memberOf(familyId);
+
+        // Günün öğün belgesi: yalnızca PENDING olarak ve sabit alanlarla oluşturulur
+        // (deterministik mealId ile idempotent).
+        allow create: if memberOf(familyId)
+            && request.resource.data.keys().hasOnly([
+              'date', 'scheduleId', 'plannedAt', 'status',
+              'fedByUid', 'fedByName', 'fedAt', 'acks', 'updatedAt'
+            ])
+            && request.resource.data.status == 'PENDING';
+
+        allow update: if memberOf(familyId) && canUpdateMeal(familyId);
+
+        // Artık var olmayan bir mama saatine ait öğün temizlenebilir (silinen
+        // saatin öğünü ana ekranda kalmasın). Saat mevcutsa silme yasaktır.
+        allow delete: if memberOf(familyId)
+            && !exists(/databases/$(database)/documents/families/$(familyId)/schedules/$(resource.data.scheduleId));
+      }
+
+      // ---------- short-lived meal reservations (separate from feeding records) ----------
+
+      match /mealClaims/{mealId} {
+        function claimMember() {
+          return memberOf(familyId)
+              && exists(/databases/$(database)/documents/families/$(familyId)/members/$(request.auth.uid));
+        }
+        function targetMeal() {
+          return get(/databases/$(database)/documents/families/$(familyId)/meals/$(mealId));
+        }
+        function validClaim() {
+          return request.resource.data.keys().hasOnly(['date','byUid','byName','startedAt','mealUpdatedAt'])
+              && request.resource.data.byUid == request.auth.uid
+              && request.resource.data.byName is string
+              && request.resource.data.byName.size() > 0
+              && request.resource.data.byName.size() <= 200
+              && request.resource.data.byName == get(/databases/$(database)/documents/families/$(familyId)/members/$(request.auth.uid)).data.displayName
+              && targetMeal().data.status == 'PENDING'
+              && request.resource.data.date == targetMeal().data.date
+              && request.resource.data.mealUpdatedAt == targetMeal().data.updatedAt
+              && request.resource.data.startedAt == request.time;
+        }
+        allow read: if claimMember();
+        allow create: if claimMember() && validClaim();
+        allow update: if claimMember() && validClaim()
+            && (resource.data.byUid == request.auth.uid
+                || resource.data.startedAt + duration.value(600, 's') <= request.time
+                || resource.data.mealUpdatedAt != targetMeal().data.updatedAt);
+        allow delete: if claimMember() && resource.data.byUid == request.auth.uid;
+      }
+
+      // ---------- notifications (Cloud Function gönderim defteri) ----------
+
+      match /notifications/{notificationId} {
+        allow read: if memberOf(familyId);
+
+        // İstemci yalnızca "gönderim bekliyor" belgesi oluşturabilir;
+        // sent=true geçişini ve silmeyi yalnızca Cloud Function (Admin) yapar.
+        allow create: if memberOf(familyId)
+            && request.resource.data.keys().hasOnly([
+              'type', 'mealId', 'date', 'scheduleId', 'plannedAt',
+              'actorUid', 'actorName', 'sent', 'createdAt'
+            ])
+            && request.resource.data.type in ['MEAL_FED', 'MEAL_UNDONE']
+            && request.resource.data.sent == false;
+        allow update, delete: if false;
+      }
+    }
+  }
+}

@@ -1,0 +1,44 @@
+# --- Android / Gradle ---
+.gradle/
+.kotlin/
+build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+*.iml
+.idea/
+local.properties
+.DS_Store
+
+# --- İmzalama sırları (ASLA paylaşma / commit'leme) ---
+keystore.properties
+keystore/
+*.jks
+*.keystore
+
+# --- Node (push-worker / push-relay) ---
+node_modules/
+
+# --- Güncelleme yayını: APK'lar repoya girmez (yayın betiği yükler) ---
+hosting/public/*.apk
+hosting/public/*.bin
+
+# --- Public depoya girmeyenler: yerel notlar, kişisel veriler, bakım betikleri ---
+AGENTS.md
+CLAUDE.md
+/fix-*.js
+functions/fix-*.js
+docs/notes-*.txt
+docs/YAPILACAKLAR.md
+docs/tanitim/
+docs/tanitim*.html
+docs/Mama-*
+app/google-services.json
+.firebase/
+push-relay-vercel/.vercel/
+hosting/_backup_*/
+hosting/_staged_*/
+branding/_old_icons_backup/
+functions/lib/
+*.log

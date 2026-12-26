@@ -1,0 +1,9 @@
+name = "kedi-mama-push"
+main = "src/index.ts"
+compatibility_date = "2025-06-01"
+
+[vars]
+FIREBASE_PROJECT_ID = "kedi-mama-takip"
+
+# Sır olarak eklenecek (repoda tutulmaz):
+#   npx wrangler secret put SERVICE_ACCOUNT_JSON

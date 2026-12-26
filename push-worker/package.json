@@ -1,0 +1,21 @@
+{
+  "name": "kedi-mama-push-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Kedi Mama için ücretsiz FCM push göndericisi (Cloud Functions alternatifi).",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test src/deleteMemberPolicy.test.ts"
+  },
+  "dependencies": {
+    "jose": "^5.9.6"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250109.0",
+    "typescript": "^5.8.3",
+    "wrangler": "^4.0.0"
+  }
+}
